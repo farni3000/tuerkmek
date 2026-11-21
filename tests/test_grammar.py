@@ -14,7 +14,7 @@ BITS = grammar.load_bits()
 
 
 def test_bit_count():
-    assert len(BITS) == 10
+    assert len(BITS) == 16
 
 
 def test_bit_ids_unique_and_ascii():

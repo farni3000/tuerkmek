@@ -9,7 +9,7 @@ Der Name ist ein Wortspiel: `türk` plus die türkische Infinitivendung `-mek`,
 wie in `yürümek` (gehen) oder `gülmek` (lachen) – ein Verb, das es nicht gibt.
 
 **Stand:** 98 A1-Wörter (50 Nomen, 20 Verben, 12 Adjektive, 6 Farben,
-10 Alltagswörter), 10 Grammatik-Bits (A2/B1), Karten-Pipeline und
+10 Alltagswörter), 16 Grammatik-Bits (A2/B1), Karten-Pipeline und
 Telegram-Bot laufen.
 
 ## Setup
@@ -262,7 +262,7 @@ turkmek/svg.py          Szene → SVG
 turkmek/raster.py       Szene → PNG (Pillow, 4× Supersampling)
 turkmek/card.py         Papierkarte mit Körnung, schiefem Rahmen, Gebrauchsspuren
 turkmek/icons.py        die 98 Zeichenrezepte
-turkmek/bit_icons.py    die zehn kleinen Grammatik-Motive
+turkmek/bit_icons.py    die zwölf kleinen Grammatik-Motive
 turkmek/mascot.py       die Katze in vielen Posen plus Accessoires und Requisiten
 turkmek/gags.py         Wort → Katzen-Auftritt (Anker, Pose, Requisit)
 turkmek/content.py      Laden und Prüfen der Wortliste

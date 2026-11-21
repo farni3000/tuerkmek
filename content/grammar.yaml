@@ -141,3 +141,81 @@
     de: Wie sagt man „Es gibt kein Wasser“?
   options: ["Su yok.", "Su var.", "Su yok mu?"]
   answer: 0
+
+- id: dativ
+  icon: dativ
+  title: Yönelme · Dativ
+  text: "Nereye? -a/-e: ev → eve, okul → okula."
+  example:
+    tr: Eve gidiyorum.
+    de: Ich gehe nach Hause.
+  question:
+    tr: Okul + -a nasıl olur?
+    de: Wie sagt man „zur Schule“?
+  options: [okulu, okula, okulda]
+  answer: 1
+
+- id: ablativ
+  icon: ablativ
+  title: Ayrılma · Ablativ
+  text: "Nereden? -dan/-den: okul → okuldan."
+  example:
+    tr: Okuldan geliyorum.
+    de: Ich komme von der Schule.
+  question:
+    tr: Ev + -den nasıl olur?
+    de: Wie sagt man „vom Haus“?
+  options: [evde, eve, evden]
+  answer: 2
+
+- id: genitiv
+  icon: besitz
+  title: Tamlayan · Genitiv
+  text: "Kimin? -ın/-in/-un/-ün: masa → masanın."
+  example:
+    tr: Masanın ayağı kırık.
+    de: Das Bein des Tisches ist kaputt.
+  question:
+    tr: Masa + ayağı nasıl olur?
+    de: Wie sagt man „das Bein des Tisches“?
+  options: [masaya ayağı, masada ayağı, masanın ayağı]
+  answer: 2
+
+- id: olumsuzluk
+  icon: var_yok
+  title: Olumsuzluk · Verneinung
+  text: "-ma/-me vor -yor: gel- → gelmiyorum, iç- → içmiyorum."
+  example:
+    tr: Bugün gelmiyorum.
+    de: Ich komme heute nicht.
+  question:
+    tr: Ben iç- nasıl olur?
+    de: Wie sagt man „ich trinke nicht“?
+  options: [içiyorum, içmiyorum, içmedim]
+  answer: 1
+
+- id: gelecek
+  icon: gegenwart
+  title: Gelecek zaman · Futur
+  text: "-acak/-ecek: gel- → geleceğim, iç- → içeceğim."
+  example:
+    tr: Yarın geleceğim.
+    de: Ich komme morgen.
+  question:
+    tr: Ben yarın iç- nasıl olur?
+    de: Wie sagt man „ich werde morgen trinken“?
+  options: [içiyorum, içtim, içeceğim]
+  answer: 2
+
+- id: sayi_tekil
+  icon: plural
+  title: Sayı + tekil · Zahl ohne Plural
+  text: "Nach Zahlen bleibt das Nomen singulär: üç kitap, iki elma."
+  example:
+    tr: İki elma alıyorum.
+    de: Ich kaufe zwei Äpfel.
+  question:
+    tr: Üç ... hangisi doğru?
+    de: Welche Form ist richtig?
+  options: [üç kitaplar, üç kitap, üç kitabı]
+  answer: 1

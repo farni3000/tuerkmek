@@ -46,6 +46,28 @@ def lokativ():
     )
 
 
+def dativ():
+    """Ortsmarke mit Pfeil darauf zu: wohin es geht."""
+    return compose(
+        circle(62, 42, 15, fill=RED),
+        poly([(48, 48), (76, 48), (62, 74)], fill=RED),
+        circle(62, 42, 5, fill=CREAM, stroke=None),
+        polyline([(12, 42), (40, 42)], width=2.6),
+        poly([(33, 35), (42, 42), (33, 49)], fill=INK, stroke=None),
+    )
+
+
+def ablativ():
+    """Ortsmarke mit Pfeil davon weg: woher es kommt."""
+    return compose(
+        circle(38, 42, 15, fill=BLUE),
+        poly([(24, 48), (52, 48), (38, 74)], fill=BLUE),
+        circle(38, 42, 5, fill=CREAM, stroke=None),
+        polyline([(58, 42), (86, 42)], width=2.6),
+        poly([(79, 35), (88, 42), (79, 49)], fill=INK, stroke=None),
+    )
+
+
 def vokal():
     """Zwei Laute, die sich angleichen."""
     return compose(
@@ -123,6 +145,8 @@ BIT_ICONS = {
     "akkusativ": akkusativ,
     "plural": plural,
     "lokativ": lokativ,
+    "dativ": dativ,
+    "ablativ": ablativ,
     "vokal": vokal,
     "frage": frage,
     "besitz": besitz,
