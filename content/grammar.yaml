@@ -54,10 +54,10 @@
 - id: vokalharmonie
   icon: vokal
   title: Ünlü uyumu · Vokalharmonie
-  text: "Son ünlüye göre: ev → evde, okul → okulda."
+  text: "Die Endung passt sich dem letzten Vokal an: a ı o u → -da, e i ö ü → -de. okul → okulda, ev → evde."
   example:
-    tr: Evdeyim.
-    de: Ich bin zu Hause.
+    tr: Evdeyim, okulda değilim.
+    de: Ich bin zu Hause, nicht in der Schule.
   question:
     tr: Okul + -da nasıl yazılır?
     de: Wie heißt es richtig?
