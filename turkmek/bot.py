@@ -36,6 +36,7 @@ HELP_TEXT = (
     "/pause 7 – Pause in Tagen (ohne Zahl: 1)\n"
     "/resume – weiter · devam\n"
     "/zeit 08:30 13:00 20:00 – Zeiten ändern\n"
+    "/audio an|aus – Sprachnachricht zur Karte · ses\n"
     "/hilfe – diese Liste · yardım"
 )
 
@@ -55,6 +56,30 @@ def current_slots(store, cfg):
 def is_paused(store, now):
     until = store.get_setting("pause_until")
     return bool(until) and until > ts(now)
+
+
+def audio_enabled(store, cfg):
+    raw = store.get_setting("audio")
+    if raw is None:
+        return bool(getattr(cfg, "audio", True))
+    return raw in {"1", "true", "an", "on"}
+
+
+async def send_matching_audio(tg, store, cfg, chat_id, path, reply_to):
+    """Voice Note zur Karte – nie kritisch für die Zustellung."""
+    if not audio_enabled(store, cfg):
+        return False
+    if not path.exists():
+        log.debug("Audio fehlt: %s", path)
+        return False
+    try:
+        await tg.send_voice(
+            chat_id, path, reply_to=reply_to, disable_notification=True
+        )
+    except TelegramError as exc:
+        log.warning("Voice Note fehlgeschlagen (%s): %s", path.name, exc)
+        return False
+    return True
 
 
 # --------------------------------------------------------------- Versand --
@@ -95,6 +120,11 @@ async def deliver(tg, store, cfg, words, chat_id, picked, slot, day, now):
 
     store.mark_sent(delivery_id, message["message_id"], now)
     log.info("Karte %s (%s) um %s", picked.item_id, picked.kind, slot)
+    await send_matching_audio(
+        tg, store, cfg, chat_id,
+        cfg.audio_dir / "words" / f"{picked.item_id}.ogg",
+        message["message_id"],
+    )
     return True
 
 
@@ -172,6 +202,11 @@ async def send_bit(tg, store, cfg, bits, chat_id, day, now, manual=False):
     store.mark_sent(delivery_id, message["message_id"], now)
     log.info("Bit %s%s um %s", bit_id, " (manuell)" if manual else "",
              now.strftime("%H:%M"))
+    await send_matching_audio(
+        tg, store, cfg, chat_id,
+        cfg.audio_dir / "bits" / f"{bit_id}.ogg",
+        message["message_id"],
+    )
     return True
 
 
@@ -358,6 +393,19 @@ async def handle_message(tg, store, cfg, words, bits, message):
             "Yeni saatler · neue Zeiten: "
             + " · ".join(s.strftime("%H:%M") for s in slots),
         )
+
+    elif command == "audio":
+        arg = args[0].lower() if args else ""
+        if arg in {"an", "on", "1", "aç", "ac"}:
+            store.set_setting("audio", "1")
+            await tg.send_message(chat_id, "Ses açık · Audio an")
+        elif arg in {"aus", "off", "0", "kapat"}:
+            store.set_setting("audio", "0")
+            await tg.send_message(chat_id, "Ses kapalı · Audio aus")
+        else:
+            state = "an" if audio_enabled(store, cfg) else "aus"
+            await tg.send_message(chat_id, f"Audio ist {state}.\n"
+                                           "/audio an|aus")
 
     else:
         await tg.send_message(chat_id, "Anlamadım · verstehe ich nicht.\n\n"

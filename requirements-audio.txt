@@ -1,0 +1,3 @@
+# Nur zum Erzeugen der Sprachnachrichten (turkmek.audio) nötig.
+# Der Bot selbst schickt die fertigen Dateien aus assets/audio.
+piper-tts>=1.9

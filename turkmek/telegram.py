@@ -84,6 +84,22 @@ class Telegram:
         files = {"photo": (path.name, path.read_bytes(), mime)}
         return await self._call("sendPhoto", data=data, files=files)
 
+    async def send_voice(self, chat_id, path, caption=None, reply_to=None,
+                         disable_notification=False):
+        path = Path(path)
+        data = {"chat_id": str(chat_id)}
+        if caption:
+            data["caption"] = caption
+        if reply_to:
+            data["reply_to_message_id"] = str(reply_to)
+        if disable_notification:
+            data["disable_notification"] = "true"
+
+        # Bytes statt Dateihandle, damit ein Retry nicht auf einem
+        # geschlossenen Handle landet.
+        files = {"voice": (path.name, path.read_bytes(), "audio/ogg")}
+        return await self._call("sendVoice", data=data, files=files)
+
     async def send_message(self, chat_id, text, reply_markup=None):
         data = {"chat_id": str(chat_id), "text": text,
                 "disable_web_page_preview": "true"}

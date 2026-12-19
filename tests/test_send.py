@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from turkmek.config import CARDS_DIR
+from turkmek.config import AUDIO_DIR, CARDS_DIR
 from turkmek.content import load_words
 from turkmek.send import send_cards
 from turkmek.store import Store
@@ -22,6 +22,10 @@ class FakeTelegram:
         self.sent.append(path.name)
         return {"message_id": 700 + len(self.sent)}
 
+    async def send_voice(self, chat_id, path, caption=None, reply_to=None,
+                         disable_notification=False):
+        return {"message_id": 800}
+
 
 @pytest.fixture
 def env(tmp_path):
@@ -36,6 +40,8 @@ def env(tmp_path):
         weekend_off=False,
         slot_window=15,
         cards_dir=CARDS_DIR,
+        audio_dir=AUDIO_DIR,
+        audio=True,
         token="test",
     )
     yield store, cfg, words

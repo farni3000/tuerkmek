@@ -51,6 +51,16 @@ def test_send_photo_uses_camel_case(tmp_path):
     ) == ["sendPhoto"]
 
 
+def test_send_voice_uses_camel_case(tmp_path):
+    clip = tmp_path / "kapi.ogg"
+    clip.write_bytes(b"OggS")
+
+    assert called_methods(
+        lambda tg: tg.send_voice(1, clip, reply_to=7,
+                                 disable_notification=True)
+    ) == ["sendVoice"]
+
+
 def test_edit_caption_uses_camel_case():
     assert called_methods(
         lambda tg: tg.edit_caption(1, 2, "caption")

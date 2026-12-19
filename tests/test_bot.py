@@ -10,7 +10,7 @@ from turkmek import grammar
 from turkmek.bot import (
     handle_callback, handle_message, local_now, send_bit, tick,
 )
-from turkmek.config import BITS_DIR, CARDS_DIR
+from turkmek.config import AUDIO_DIR, BITS_DIR, CARDS_DIR
 from turkmek.content import load_words
 from turkmek.grammar import load_bits
 from turkmek.store import Store
@@ -23,6 +23,7 @@ BITS = {bit["id"]: bit for bit in load_bits()}
 class FakeTelegram:
     def __init__(self):
         self.sent = []
+        self.voices = []
 
     async def send_photo(self, chat_id, path, caption, reply_markup=None):
         self.sent.append(
@@ -30,6 +31,14 @@ class FakeTelegram:
              "markup": reply_markup}
         )
         return {"message_id": 500 + len(self.sent)}
+
+    async def send_voice(self, chat_id, path, caption=None, reply_to=None,
+                         disable_notification=False):
+        self.voices.append(
+            {"chat": chat_id, "path": path, "reply_to": reply_to,
+             "silent": disable_notification}
+        )
+        return {"message_id": 800 + len(self.voices)}
 
 
 class CommandTelegram(FakeTelegram):
@@ -57,6 +66,8 @@ def env(tmp_path):
         slot_window=15,
         cards_dir=CARDS_DIR,
         bits_dir=BITS_DIR,
+        audio_dir=AUDIO_DIR,
+        audio=True,
         token="test",
     )
     yield store, cfg, words
@@ -118,6 +129,64 @@ def test_delivery_is_recorded_and_answerable(env):
     item_id, status = store.answer(row["id"], "y", NOW)
     assert status == "ok"
     assert item_id == row["item_id"]
+
+
+def test_tick_sends_voice_after_card(env):
+    store, cfg, words = env
+    telegram = FakeTelegram()
+    run(tick(telegram, store, cfg, words, BITS, now=NOW))
+
+    row = store.delivery("08:30", NOW.date())
+    assert len(telegram.voices) == 1
+    voice = telegram.voices[0]
+    assert voice["path"] == AUDIO_DIR / "words" / f"{row['item_id']}.ogg"
+    assert voice["reply_to"] == row["message_id"]
+    assert voice["silent"] is True
+
+
+def test_tick_sends_bit_voice_after_bit(env):
+    store, cfg, words = env
+    telegram, row = send_bit_for_test(store, cfg, words)
+
+    # Der 13:00-Tick schickt erst die Karte, dann das Bit – beide mit Audio.
+    assert len(telegram.voices) == 2
+    bit_voice = telegram.voices[1]
+    assert bit_voice["path"] == AUDIO_DIR / "bits" / f"{row['item_id']}.ogg"
+    assert bit_voice["reply_to"] == row["message_id"]
+
+
+def test_audio_off_sends_no_voice(env):
+    store, cfg, words = env
+    store.set_setting("audio", "0")
+    telegram = FakeTelegram()
+    run(tick(telegram, store, cfg, words, BITS, now=NOW))
+
+    assert len(telegram.sent) == 1
+    assert telegram.voices == []
+
+
+def test_missing_audio_does_not_break_delivery(env, tmp_path):
+    store, cfg, words = env
+    cfg.audio_dir = tmp_path / "audio-fehlend"
+    telegram = FakeTelegram()
+    assert run(tick(telegram, store, cfg, words, BITS, now=NOW)) is True
+
+    assert len(telegram.sent) == 1
+    assert telegram.voices == []
+    assert store.delivery("08:30", NOW.date())["status"] == "sent"
+
+
+def test_voice_failure_does_not_fail_delivery(env):
+    store, cfg, words = env
+    from turkmek.telegram import TelegramError
+
+    class BrokenVoiceTelegram(FakeTelegram):
+        async def send_voice(self, *args, **kwargs):
+            raise TelegramError("Voice kaputt")
+
+    telegram = BrokenVoiceTelegram()
+    assert run(tick(telegram, store, cfg, words, BITS, now=NOW)) is True
+    assert store.delivery("08:30", NOW.date())["status"] == "sent"
 
 
 def test_send_failure_is_retried_and_then_given_up(env):
@@ -395,6 +464,25 @@ def command_message(text):
         "chat": {"id": 1234},
         "text": text,
     }
+
+
+def test_audio_command_toggles_setting(env):
+    store, cfg, words = env
+    telegram = CommandTelegram()
+
+    run(handle_message(telegram, store, cfg, words, BITS,
+                       command_message("/audio aus")))
+    assert store.get_setting("audio") == "0"
+    assert telegram.messages == ["Ses kapalı · Audio aus"]
+
+    run(handle_message(telegram, store, cfg, words, BITS,
+                       command_message("/audio an")))
+    assert store.get_setting("audio") == "1"
+    assert telegram.messages[-1] == "Ses açık · Audio an"
+
+    run(handle_message(telegram, store, cfg, words, BITS,
+                       command_message("/audio")))
+    assert "Audio ist an" in telegram.messages[-1]
 
 
 def test_bit_command_sends_a_bit(env):

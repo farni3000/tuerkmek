@@ -42,6 +42,7 @@ Rechner, der an bleibt (VPS, Pi) oder `python -m turkmek.bot --once` per cron.
 | `/pause 7` | sieben Tage Ruhe (ohne Zahl: ein Tag) |
 | `/resume` | weiter |
 | `/zeit 08:30 13:00 20:00` | Sendezeiten ändern |
+| `/audio an` / `/audio aus` | Sprachnachricht zur Karte ein/aus |
 
 ## Kommandozeile
 
@@ -74,6 +75,33 @@ Prozess beendet.
 ```cron
 30 9 * * * cd ~/Documents/projects/tuerkmek && .venv/bin/python -m turkmek.send
 ```
+
+## Sprachnachricht zur Karte
+
+Zu jeder Karte kommt eine Voice Note: erst das Wort, dann der Beispielsatz.
+Bei Grammatik-Bits wird der Beispielsatz gesprochen. Die Nachricht wird als
+Antwort auf das Foto mit `disable_notification` geschickt – kein zweiter Ping,
+die Buttons bleiben am Foto. Mit `/audio aus` schweigt der Bot wieder;
+`TURKMEK_AUDIO` in `.env` setzt den Startwert.
+
+Gesprochen wird vorab und lokal mit [Piper](https://github.com/OHF-Voice/piper1-gpl)
+(`tr_TR-dfki-medium`), umgewandelt mit `ffmpeg` in OGG/Opus. Die Clips liegen
+wie Karten und Icons in `assets/audio/` und sind eingecheckt – der Bot selbst
+braucht weder Piper noch ffmpeg. Ein fehlender Clip oder eine kaputte
+Voice-Note verhindert nie die Karte.
+
+```bash
+pip install -r requirements-audio.txt
+python -m piper.download_voices tr_TR-dfki-medium --data-dir data/models/piper
+
+python -m turkmek.audio              # alles, was fehlt oder veraltet ist
+python -m turkmek.audio --only kapi  # nur ein Wort
+python -m turkmek.audio --bits       # nur die Grammatik-Bits
+python -m turkmek.audio --all        # alles neu sprechen
+```
+
+Geändert wird nur, was sich gegenüber dem Hash-Manifest in
+`assets/audio/.manifest.json` geändert hat (Text, Stimme oder Formatversion).
 
 ## Wie der Bot entscheidet
 
@@ -268,6 +296,7 @@ turkmek/gags.py         Wort → Katzen-Auftritt (Anker, Pose, Requisit)
 turkmek/content.py      Laden und Prüfen der Wortliste
 turkmek/grammar.py      Laden, Quiz, Callback und Caption der Bits
 turkmek/render.py       Render-CLI
+turkmek/audio.py        Sprachnachrichten erzeugen (Piper → OGG/Opus)
 turkmek/config.py       .env, Zeitzone, Slots, Pfade
 turkmek/store.py        SQLite: Reviews, Sendungen, Antworten, Bit-Zustand
 turkmek/srs.py          Spaced Repetition
@@ -277,7 +306,7 @@ turkmek/telegram.py     API-Client (Long Polling)
 turkmek/bot.py          Polling, Scheduler, Kommandos
 turkmek/send.py         Einzelversand pro Aufruf (soft)
 turkmek/cli.py          Zustand von der Kommandozeile
-assets/                 generierte Icons, Karten und Bit-Kacheln (eingecheckt)
+assets/                 generierte Icons, Karten, Bit-Kacheln und Audios (eingecheckt)
 data/                   SQLite und Log (nicht eingecheckt)
 ```
 
@@ -295,8 +324,9 @@ nie zweimal dieselbe Karte oder dasselbe Bit schicken), Caption- und
 Button-Format, Wortliste und Icons, Grammatik-Bits samt Quiz und
 „nicht mehr zeigen“, Determinismus von Jitter und Wobble, ob jede Karte und
 jedes Bit-Icon auf die Zeichenfläche passt, ob jedes Wort entweder eine Szene
-oder einen bewussten Katzenverzicht hat, und ob `gags.py` nur bekannte Posen,
-Accessoires und Requisiten referenziert.
+oder einen bewussten Katzenverzicht hat, ob `gags.py` nur bekannte Posen,
+Accessoires und Requisiten referenziert, und den Audio-Generator samt
+Manifest-Logik (Piper/ffmpeg gemockt).
 
 ## Nächste Schritte
 
