@@ -61,6 +61,8 @@ class Config:
     bits_dir: Path
     audio_dir: Path
     audio: bool
+    stt: bool
+    stt_model: str
     log_path: Path
     seed_ids: set
 
@@ -91,6 +93,9 @@ def load_config():
         audio_dir=AUDIO_DIR,
         audio=os.environ.get("TURKMEK_AUDIO", "true").lower()
         in {"1", "true", "yes", "on"},
+        stt=os.environ.get("TURKMEK_STT", "true").lower()
+        in {"1", "true", "yes", "on"},
+        stt_model=os.environ.get("TURKMEK_STT_MODEL", "small").strip() or "small",
         log_path=DATA_DIR / "turkmek.log",
         seed_ids=parse_ids(os.environ.get("TELEGRAM_ALLOWED_IDS", "")),
     )

@@ -12,10 +12,12 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
+import tempfile
 from datetime import datetime, timedelta
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from . import cards, grammar, planner
+from . import cards, grammar, planner, speech
 from .config import load_config, parse_slots
 from .content import load_words
 from .grammar import load_bits
@@ -26,6 +28,14 @@ log = logging.getLogger("turkmek.bot")
 
 TICK_SECONDS = 20
 MAX_ATTEMPTS = 3
+MAX_VOICE_SECONDS = 30
+
+VOICE_HINT_TEXT = (
+    "Antworte auf eine Karte mit einer Sprachnachricht · "
+    "Kartı yanıtlayıp sesli oku"
+)
+VOICE_TOO_LONG_TEXT = "Sprachnachricht zu lang (max. 30 s) · çok uzun"
+VOICE_BIT_TEXT = "Nur Vokabelkarten · sadece kelime kartları"
 
 HELP_TEXT = (
     "Kommandos · Komutlar\n\n"
@@ -37,6 +47,7 @@ HELP_TEXT = (
     "/resume – weiter · devam\n"
     "/zeit 08:30 13:00 20:00 – Zeiten ändern\n"
     "/audio an|aus – Sprachnachricht zur Karte · ses\n"
+    "Karte per Reply mit Sprachnachricht beantworten · kartı sesle yanıtla\n"
     "/hilfe – diese Liste · yardım"
 )
 
@@ -309,13 +320,17 @@ async def handle_message(tg, store, cfg, words, bits, message):
 
     store.set_setting("chat_id", str(chat_id))
 
+    now = local_now(cfg)
+    if message.get("voice"):
+        await handle_voice(tg, store, cfg, words, message, now)
+        return
+
     text = (message.get("text") or "").strip()
     if not text.startswith("/"):
         return
 
     command = text.split()[0][1:].split("@")[0].lower()
     args = text.split()[1:]
-    now = local_now(cfg)
 
     if command == "start":
         slots = " · ".join(s.strftime("%H:%M") for s in current_slots(store, cfg))
@@ -344,13 +359,20 @@ async def handle_message(tg, store, cfg, words, bits, message):
 
     elif command == "stats":
         stats = store.stats(now)
+        voice_line = ""
+        if stats["voice_total"]:
+            voice_line = (
+                f"\n🎤 Verstanden: {stats['voice_good']}/"
+                f"{stats['voice_total']}"
+            )
         await tg.send_message(
             chat_id,
             f"🔥 Seri · Serie: {stats['streak']} Tage\n"
             f"🎓 Gelernt: {stats['retired']}\n"
             f"📚 Fällig: {stats['due']} von {stats['total']}\n"
             f"✅ Doğru: {stats['accuracy'] * 100:.0f} % "
-            f"({stats['answered']} Antworten)",
+            f"({stats['answered']} Antworten)"
+            f"{voice_line}",
         )
 
     elif command == "next":
@@ -410,6 +432,100 @@ async def handle_message(tg, store, cfg, words, bits, message):
     else:
         await tg.send_message(chat_id, "Anlamadım · verstehe ich nicht.\n\n"
                                        + HELP_TEXT)
+
+
+async def handle_voice(tg, store, cfg, words, message, now):
+    """Wertet eine Sprachantwort auf eine Karte aus.
+
+    Zählt nur, wenn die Karte noch offen und frisch ist – genau wie ein Tap.
+    Ein unklarer Versuch ändert nie den Lernplan, die Buttons bleiben.
+    """
+    user_id = (message.get("from") or {}).get("id")
+    chat_id = (message.get("chat") or {}).get("id")
+    if not user_id or not chat_id or not ensure_allowed(store, user_id):
+        return
+
+    async def reply(text):
+        try:
+            await tg.send_message(chat_id, text,
+                                  reply_to=message.get("message_id"))
+        except TelegramError as exc:
+            log.warning("Antwort auf Sprachnachricht fehlgeschlagen: %s", exc)
+
+    voice = message.get("voice") or {}
+    duration = voice.get("duration") or 0
+    if duration > MAX_VOICE_SECONDS:
+        await reply(VOICE_TOO_LONG_TEXT)
+        return
+
+    target = (message.get("reply_to_message") or {})
+    target_message_id = target.get("message_id")
+    if not target_message_id:
+        await reply(VOICE_HINT_TEXT)
+        return
+
+    row = store.delivery_by_message_id(target_message_id)
+    if row is None:
+        await reply(VOICE_HINT_TEXT)
+        return
+    if row["kind"] == "bit":
+        await reply(VOICE_BIT_TEXT)
+        return
+
+    word = words.get(row["item_id"])
+    if word is None:
+        await reply(VOICE_HINT_TEXT)
+        return
+
+    if not getattr(cfg, "stt", True):
+        await reply(speech.UNAVAILABLE_TEXT)
+        return
+
+    file_id = voice.get("file_id")
+    if not file_id:
+        await reply(speech.NOTHING_HEARD_TEXT)
+        return
+
+    try:
+        file_path = await tg.get_file(file_id)
+        audio = await tg.download_file(file_path)
+    except TelegramError as exc:
+        log.warning("Sprachnachricht konnte nicht geladen werden: %s", exc)
+        await reply(speech.UNAVAILABLE_TEXT)
+        return
+
+    with tempfile.TemporaryDirectory(dir=cfg.db_path.parent
+                                      if getattr(cfg, "db_path", None)
+                                      else None) as tmp:
+        clip = Path(tmp) / "voice.ogg"
+        clip.write_bytes(audio)
+        try:
+            transcript = await asyncio.to_thread(
+                speech.transcribe, clip, getattr(cfg, "stt_model", None)
+            )
+        except speech.SpeechError as exc:
+            log.warning("Spracherkennung fehlgeschlagen: %s", exc)
+            await reply(speech.UNAVAILABLE_TEXT)
+            return
+
+    result = speech.evaluate(word, transcript)
+    answer_status = None
+    if result.understood:
+        _, answer_status = store.answer(row["id"], "y", now)
+        if answer_status == "ok":
+            caption = target.get("caption") or cards.caption(word)
+            if cards.STATUS["y"] not in caption:
+                caption = f"{caption}\n\n{cards.STATUS['y']}"
+            await tg.edit_caption(chat_id, row["message_id"], caption)
+
+    store.record_voice_attempt(
+        row["id"], row["item_id"], transcript, result.status,
+        result.distance, answer_status == "ok", now,
+    )
+    log.info("Sprachantwort %s: %r -> %s%s", row["item_id"], transcript,
+             result.status,
+             " (zählt)" if answer_status == "ok" else "")
+    await reply(speech.feedback(result, answer_status))
 
 
 async def handle_callback(tg, store, cfg, bits, query):

@@ -67,6 +67,20 @@ CREATE TABLE IF NOT EXISTS answers (
     answered_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS voice_attempts (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    delivery_id INTEGER,
+    item_id     TEXT NOT NULL,
+    transcript  TEXT NOT NULL,
+    verdict     TEXT NOT NULL,
+    distance    INTEGER NOT NULL DEFAULT 0,
+    counted     INTEGER NOT NULL DEFAULT 0,
+    created_at  TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_deliveries_message
+    ON deliveries(message_id);
+
 CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -248,6 +262,13 @@ class Store:
     def delivery_by_id(self, delivery_id):
         return self.conn.execute(
             "SELECT * FROM deliveries WHERE id = ?", (delivery_id,)
+        ).fetchone()
+
+    def delivery_by_message_id(self, message_id):
+        return self.conn.execute(
+            "SELECT * FROM deliveries WHERE message_id = ? "
+            "ORDER BY id DESC LIMIT 1",
+            (message_id,),
         ).fetchone()
 
     def claim(self, item_id, slot, day, kind, now):
@@ -465,6 +486,19 @@ class Store:
             )
         return delivery["item_id"], "ok"
 
+    # --------------------------------------------------------- Sprachantwort --
+
+    def record_voice_attempt(self, delivery_id, item_id, transcript, verdict,
+                             distance, counted, now):
+        self.conn.execute(
+            "INSERT INTO voice_attempts(delivery_id, item_id, transcript, "
+            "verdict, distance, counted, created_at) "
+            "VALUES(?, ?, ?, ?, ?, ?, ?)",
+            (delivery_id, item_id, transcript, verdict, distance,
+             1 if counted else 0, ts(now)),
+        )
+        self.conn.commit()
+
     # ------------------------------------------------------------ Statistik --
 
     def stats(self, today):
@@ -489,6 +523,11 @@ class Store:
             "JOIN deliveries d ON d.id = a.delivery_id "
             "WHERE d.kind != 'bit' AND a.result = 'y'"
         ).fetchone()["n"]
+        voice = self.conn.execute(
+            "SELECT COUNT(*) AS n, "
+            "COALESCE(SUM(CASE WHEN verdict != 'olmadı' THEN 1 ELSE 0 END), 0)"
+            " AS good FROM voice_attempts"
+        ).fetchone()
 
         return {
             "total": total,
@@ -498,6 +537,8 @@ class Store:
             "good": good,
             "accuracy": (good / answered) if answered else 0.0,
             "streak": self.streak(today),
+            "voice_total": voice["n"],
+            "voice_good": voice["good"],
         }
 
     def streak(self, today):

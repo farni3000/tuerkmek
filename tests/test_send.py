@@ -42,6 +42,8 @@ def env(tmp_path):
         cards_dir=CARDS_DIR,
         audio_dir=AUDIO_DIR,
         audio=True,
+        stt=True,
+        stt_model="small",
         token="test",
     )
     yield store, cfg, words

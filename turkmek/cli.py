@@ -40,6 +40,9 @@ def cmd_status(cfg, store, words):
     print(f"Serie         {stats['streak']} Tage")
     print(f"Beantwortet   {stats['answered']} "
           f"({stats['accuracy'] * 100:.0f} % richtig)")
+    if stats["voice_total"]:
+        print(f"Verstanden    {stats['voice_good']}/{stats['voice_total']} "
+              f"per Sprache")
     print(f"Slots         {', '.join(s.strftime('%H:%M') for s in slots)}")
     print(f"Chat          {chat or '– noch kein /start –'}")
     if is_paused(store, now):

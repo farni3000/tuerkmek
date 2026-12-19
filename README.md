@@ -1,9 +1,10 @@
 # Türkmek
 
 Nudging-App zum Türkischlernen. Dreimal am Tag kommt eine Karte per Telegram:
-Bild, Wort, Beispielsatz. Einmal am Tag kommt zusätzlich ein kleines
-Grammatik-Bit mit Quiz. Zwei Buttons, ein Tap – daraus lernt ein
-Spaced-Repetition-Algorithmus, was morgen wieder dran ist.
+Bild, Wort, Beispielsatz, dazu eine Sprachnachricht. Einmal am Tag kommt
+zusätzlich ein kleines Grammatik-Bit mit Quiz. Zwei Buttons, ein Tap – oder
+eine gesprochene Antwort – daraus lernt ein Spaced-Repetition-Algorithmus,
+was morgen wieder dran ist.
 
 Der Name ist ein Wortspiel: `türk` plus die türkische Infinitivendung `-mek`,
 wie in `yürümek` (gehen) oder `gülmek` (lachen) – ein Verb, das es nicht gibt.
@@ -102,6 +103,34 @@ python -m turkmek.audio --all        # alles neu sprechen
 
 Geändert wird nur, was sich gegenüber dem Hash-Manifest in
 `assets/audio/.manifest.json` geändert hat (Text, Stimme oder Formatversion).
+
+## Sprachantwort (lokal)
+
+Antworte per Reply auf eine Vokabelkarte mit einer Sprachnachricht – dem Wort
+oder dem Beispielsatz. Transkribiert wird lokal mit
+[faster-whisper](https://github.com/SYSTRAN/faster-whisper) (Modell `small`,
+beim ersten Mal einmalig nach `data/models/whisper/` geladen, danach offline;
+CPU, int8). Das Audio verlässt den Rechner nicht.
+
+Verglichen wird mit dem Wort **oder** dem Beispielsatz der Karte, in drei
+Stufen:
+
+- `Tam!` – exakt, inklusive `ı/i`, `ş/s`, `ğ/g` …
+- `Anlaşıldı` – ohne Diakritika gleich oder ein Tippfehler (ab 5 Buchstaben)
+- `Tekrar dene` – sonst, mit dem, was gehört wurde
+
+Ein verstandener Versuch zählt wie ein Tap auf `Biliyorum` – aber nur, wenn
+die Karte noch offen und frisch ist (24 Stunden, wie bei den Buttons). Ein
+unklarer Versuch oder ein STT-Fehler ändert den Lernplan **nie**; die Buttons
+bleiben. Auch nach einem Tap gibt es auf eine Sprachnachricht noch Feedback,
+ohne den Plan ein zweites Mal zu verschieben. `/stats` zeigt
+`🎤 Verstanden: x/y`, `python -m turkmek.cli status` ebenso.
+
+Das ist ein Verständlichkeits-Test, kein Phonem-Scoring: Wer deutlich genug
+spricht, dass ein Türke es versteht, besteht. Einzelwörter sind für ASR der
+schwerste Fall; der Beispielsatz ist zuverlässiger. `TURKMEK_STT=false`
+schaltet die Auswertung ab, `TURKMEK_STT_MODEL` wählt ein anderes
+Whisper-Modell (z. B. `medium` für mehr Genauigkeit, größerer Download).
 
 ## Wie der Bot entscheidet
 
@@ -297,6 +326,7 @@ turkmek/content.py      Laden und Prüfen der Wortliste
 turkmek/grammar.py      Laden, Quiz, Callback und Caption der Bits
 turkmek/render.py       Render-CLI
 turkmek/audio.py        Sprachnachrichten erzeugen (Piper → OGG/Opus)
+turkmek/speech.py       Lokale Spracherkennung (faster-whisper) und Vergleich
 turkmek/config.py       .env, Zeitzone, Slots, Pfade
 turkmek/store.py        SQLite: Reviews, Sendungen, Antworten, Bit-Zustand
 turkmek/srs.py          Spaced Repetition
@@ -325,8 +355,11 @@ Button-Format, Wortliste und Icons, Grammatik-Bits samt Quiz und
 „nicht mehr zeigen“, Determinismus von Jitter und Wobble, ob jede Karte und
 jedes Bit-Icon auf die Zeichenfläche passt, ob jedes Wort entweder eine Szene
 oder einen bewussten Katzenverzicht hat, ob `gags.py` nur bekannte Posen,
-Accessoires und Requisiten referenziert, und den Audio-Generator samt
-Manifest-Logik (Piper/ffmpeg gemockt).
+Accessoires und Requisiten referenziert, den Audio-Generator samt
+Manifest-Logik (Piper/ffmpeg gemockt), die türkische Normalisierung und den
+Vergleich von Sprachantworten sowie den kompletten Voice-Flow mit gemocktem
+Transkriberer (zählen, Diakritika-Hinweis, falsch, doppelt, zu alt,
+STT-Fehler).
 
 ## Nächste Schritte
 
@@ -335,3 +368,4 @@ Manifest-Logik (Piper/ffmpeg gemockt).
 - Mehr Wörter: Familie (`anne`, `baba`, `çocuk`), Körper (`göz`, `el`, `ayak`)
   und Zahlen. Für Pronomen und Konjunktionen braucht es neue Symbolideen.
 - Mehrere Karten pro Nudge, sobald die Wortliste über ~200 wächst.
+- Hör-Modus: eine Nudge nur aus Sprachnachricht und Buttons („Was war das?“).
