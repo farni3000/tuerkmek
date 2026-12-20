@@ -38,6 +38,7 @@ Rechner, der an bleibt (VPS, Pi) oder `python -m turkmek.bot --once` per cron.
 |---|---|
 | `/next` | sofort eine Karte |
 | `/bit` | sofort ein Grammatik-Bit |
+| `/was` | sofort eine Hör-Nudge („Was war das?“) |
 | `/heute` | was heute noch kommt, wie viel fällig ist |
 | `/stats` | Serie, Trefferquote, fällige Karten |
 | `/pause 7` | sieben Tage Ruhe (ohne Zahl: ein Tag) |
@@ -96,8 +97,9 @@ pip install -r requirements-audio.txt
 python -m piper.download_voices tr_TR-dfki-medium --data-dir data/models/piper
 
 python -m turkmek.audio              # alles, was fehlt oder veraltet ist
-python -m turkmek.audio --only kapi  # nur ein Wort
+python -m turkmek.audio --only kapi  # nur ein Wort (Karte + Was-Clip)
 python -m turkmek.audio --bits       # nur die Grammatik-Bits
+python -m turkmek.audio --was        # nur die Hör-Nudge-Clips
 python -m turkmek.audio --all        # alles neu sprechen
 ```
 
@@ -132,10 +134,29 @@ schwerste Fall; der Beispielsatz ist zuverlässiger. `TURKMEK_STT=false`
 schaltet die Auswertung ab, `TURKMEK_STT_MODEL` wählt ein anderes
 Whisper-Modell (z. B. `medium` für mehr Genauigkeit, größerer Download).
 
+## Hör-Nudge „Was war das?“
+
+Am Abend – im letzten konfigurierten Slot, standardmäßig 20:00 – kommt statt
+der dritten Vokabelkarte eine Hör-Nudge: eine kurze Sprachnachricht mit nur
+dem gesprochenen Wort und drei türkischen Antwortmöglichkeiten. Die
+Distraktoren stammen möglichst aus derselben Wortart. Die Clips liegen in
+`assets/audio/was/` und werden lokal mit derselben Piper-Stimme erzeugt.
+
+Das Hör-Training hat ein eigenes Tempo, unabhängig vom Lernplan der Karten:
+Zwei richtige Antworten **in Folge** nehmen ein Wort dauerhaft aus der
+Auswahl, eine falsche setzt den Zähler zurück. Karten-Reviews und `/stats`
+bleiben davon unberührt. Gibt es kein aktives Hör-Wort mehr oder fehlt der
+Clip, fällt der Abend-Slot auf eine normale Karte zurück.
+
+`/was` schickt sofort eine Hör-Nudge – wie `/bit` auch während einer Pause,
+ohne den Abend-Slot zu verbrauchen und ohne heute schon Gehörtes zu
+wiederholen.
+
 ## Wie der Bot entscheidet
 
 Reihenfolge pro Slot: fällige Wiederholung → neues Wort (höchstens zwei pro
 Tag) → irgendetwas, das lange nicht dran war. Ein Slot bleibt dadurch nie leer.
+Der letzte Slot des Tages ist der Hör-Nudge vorbehalten (siehe oben).
 
 Ein Slot wird genau einmal bedient. Das erzwingt die Datenbank über
 `UNIQUE(slot, local_date)`, damit ein doppelt laufender Tick nicht zweimal
@@ -332,6 +353,7 @@ turkmek/store.py        SQLite: Reviews, Sendungen, Antworten, Bit-Zustand
 turkmek/srs.py          Spaced Repetition
 turkmek/planner.py      Karten- und Bit-Auswahl
 turkmek/cards.py        Caption und Inline-Buttons
+turkmek/hearing.py      Hör-Nudge: Optionen, Buttons, Feedback
 turkmek/telegram.py     API-Client (Long Polling)
 turkmek/bot.py          Polling, Scheduler, Kommandos
 turkmek/send.py         Einzelversand pro Aufruf (soft)
@@ -357,9 +379,10 @@ jedes Bit-Icon auf die Zeichenfläche passt, ob jedes Wort entweder eine Szene
 oder einen bewussten Katzenverzicht hat, ob `gags.py` nur bekannte Posen,
 Accessoires und Requisiten referenziert, den Audio-Generator samt
 Manifest-Logik (Piper/ffmpeg gemockt), die türkische Normalisierung und den
-Vergleich von Sprachantworten sowie den kompletten Voice-Flow mit gemocktem
+Vergleich von Sprachantworten, den kompletten Voice-Flow mit gemocktem
 Transkriberer (zählen, Diakritika-Hinweis, falsch, doppelt, zu alt,
-STT-Fehler).
+STT-Fehler) sowie die Hör-Nudge (Abend-Slot, `/was`, Distraktoren,
+2-in-Folge-Regel, eigener Zustand, Fallback auf die Karte).
 
 ## Nächste Schritte
 
@@ -368,4 +391,3 @@ STT-Fehler).
 - Mehr Wörter: Familie (`anne`, `baba`, `çocuk`), Körper (`göz`, `el`, `ayak`)
   und Zahlen. Für Pronomen und Konjunktionen braucht es neue Symbolideen.
 - Mehrere Karten pro Nudge, sobald die Wortliste über ~200 wächst.
-- Hör-Modus: eine Nudge nur aus Sprachnachricht und Buttons („Was war das?“).

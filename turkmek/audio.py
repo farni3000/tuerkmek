@@ -1,8 +1,9 @@
 """Erzeugt Sprachnachrichten zu Wörtern und Grammatik-Bits.
 
     python -m turkmek.audio              # alles, was fehlt oder veraltet ist
-    python -m turkmek.audio --only kapi  # nur ein Wort
+    python -m turkmek.audio --only kapi  # nur ein Wort (Karte + Was-Clip)
     python -m turkmek.audio --bits       # nur die Grammatik-Bits
+    python -m turkmek.audio --was        # nur die Hör-Nudge-Clips (nur das Wort)
     python -m turkmek.audio --all        # alles neu
 
 Gesprochen wird lokal mit Piper (tr_TR-dfki-medium), umgewandelt mit ffmpeg
@@ -31,6 +32,7 @@ from .grammar import load_bits
 
 WORDS_DIR = AUDIO_DIR / "words"
 BITS_DIR = AUDIO_DIR / "bits"
+WAS_DIR = AUDIO_DIR / "was"
 MANIFEST = AUDIO_DIR / ".manifest.json"
 
 PIPER_DIR = DATA_DIR / "models" / "piper"
@@ -61,6 +63,11 @@ def word_text(word):
 
 def bit_text(bit):
     return bit["example"]["tr"]
+
+
+def was_text(word):
+    """Nur das Wort – für die Hör-Nudge „Was war das?“."""
+    return f"{word['tr']}."
 
 
 def _run(cmd, **kwargs):
@@ -143,6 +150,11 @@ def render_bit_audio(bit, force=False, quiet=False):
                    force=force, quiet=quiet)
 
 
+def render_was_audio(word, force=False, quiet=False):
+    return _render("was", word["id"], was_text(word), WAS_DIR,
+                   force=force, quiet=quiet)
+
+
 def _load_manifest():
     if MANIFEST.exists():
         try:
@@ -160,12 +172,14 @@ def _save_manifest(data):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
-        description="Sprachnachrichten zu Wörtern und Bits erzeugen"
+        description="Sprachnachrichten zu Wörtern, Bits und Hör-Nudges erzeugen"
     )
     parser.add_argument("--all", action="store_true", help="alles neu sprechen")
     parser.add_argument("--only", nargs="+", metavar="ID", help="nur diese Wörter")
     parser.add_argument("--bits", action="store_true",
                         help="nur die Grammatik-Bits sprechen")
+    parser.add_argument("--was", action="store_true",
+                        help="nur die Hör-Nudge-Clips (nur das Wort) sprechen")
     parser.add_argument("--force", action="store_true",
                         help="auch unveränderte neu sprechen")
     args = parser.parse_args(argv)
@@ -180,6 +194,12 @@ def main(argv=None):
         print(f"{changed} geändert, {len(bits) - changed} unverändert")
         return
 
+    if args.was:
+        print(f"Spreche {len(words)} Was-Clips")
+        changed = sum(render_was_audio(word, force=force) for word in words)
+        print(f"{changed} geändert, {len(words) - changed} unverändert")
+        return
+
     if args.only:
         wanted = set(args.only)
         unknown = wanted - {w["id"] for w in words}
@@ -187,7 +207,10 @@ def main(argv=None):
             raise SystemExit(f"Unbekannte IDs: {', '.join(sorted(unknown))}")
         words = [w for w in words if w["id"] in wanted]
         changed = sum(render_word_audio(w, force=force) for w in words)
-        print(f"{changed} geändert, {len(words) - changed} unverändert")
+        was_changed = sum(render_was_audio(w, force=force) for w in words)
+        print(f"{changed + was_changed} geändert "
+              f"({changed} Wörter, {was_changed} Was-Clips), "
+              f"{2 * len(words) - changed - was_changed} unverändert")
         return
 
     try:
@@ -197,6 +220,9 @@ def main(argv=None):
         bit_changed = sum(render_bit_audio(bit, force=force, quiet=True)
                           for bit in bits)
         print(f"{len(bits)} Bits geprüft, {bit_changed} geändert")
+        was_changed = sum(render_was_audio(w, force=force, quiet=True)
+                          for w in words)
+        print(f"{len(words)} Was-Clips geprüft, {was_changed} geändert")
     except AudioToolError as exc:
         raise SystemExit(str(exc))
 

@@ -33,10 +33,11 @@ class FakeTelegram:
         return {"message_id": 500 + len(self.sent)}
 
     async def send_voice(self, chat_id, path, caption=None, reply_to=None,
-                         disable_notification=False):
+                         disable_notification=False, reply_markup=None):
         self.voices.append(
             {"chat": chat_id, "path": path, "reply_to": reply_to,
-             "silent": disable_notification}
+             "silent": disable_notification, "caption": caption,
+             "markup": reply_markup}
         )
         return {"message_id": 800 + len(self.voices)}
 
@@ -58,11 +59,12 @@ def env(tmp_path):
     words = {word["id"]: word for word in load_words()}
     store.sync_items(words.keys(), NOW)
     store.sync_bits(BITS.keys(), NOW)
+    store.sync_was(words.keys(), NOW)
     store.set_setting("chat_id", "1234")
 
     cfg = SimpleNamespace(
         tz="Europe/Berlin",
-        slots=[time(8, 30), time(13, 0)],
+        slots=[time(8, 30), time(13, 0), time(20, 0)],
         weekend_off=False,
         slot_window=15,
         cards_dir=CARDS_DIR,

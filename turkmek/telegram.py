@@ -86,7 +86,7 @@ class Telegram:
         return await self._call("sendPhoto", data=data, files=files)
 
     async def send_voice(self, chat_id, path, caption=None, reply_to=None,
-                         disable_notification=False):
+                         disable_notification=False, reply_markup=None):
         path = Path(path)
         data = {"chat_id": str(chat_id)}
         if caption:
@@ -95,6 +95,8 @@ class Telegram:
             data["reply_to_message_id"] = str(reply_to)
         if disable_notification:
             data["disable_notification"] = "true"
+        if reply_markup:
+            data["reply_markup"] = json.dumps(reply_markup)
 
         # Bytes statt Dateihandle, damit ein Retry nicht auf einem
         # geschlossenen Handle landet.

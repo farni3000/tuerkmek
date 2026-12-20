@@ -7,6 +7,7 @@ Vergleich ausreichend.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -48,6 +49,14 @@ CREATE TABLE IF NOT EXISTS bit_reviews (
     retired_at   TEXT
 );
 
+CREATE TABLE IF NOT EXISTS was_reviews (
+    item_id      TEXT PRIMARY KEY REFERENCES items(id),
+    streak       INTEGER NOT NULL DEFAULT 0,
+    last_result  TEXT,
+    last_seen_at TEXT,
+    retired_at   TEXT
+);
+
 CREATE TABLE IF NOT EXISTS deliveries (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     item_id    TEXT NOT NULL,
@@ -65,6 +74,12 @@ CREATE TABLE IF NOT EXISTS answers (
     delivery_id INTEGER PRIMARY KEY REFERENCES deliveries(id),
     result      TEXT NOT NULL,
     answered_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS was_quizzes (
+    delivery_id  INTEGER PRIMARY KEY REFERENCES deliveries(id),
+    options      TEXT NOT NULL,
+    answer_index INTEGER NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS voice_attempts (
@@ -162,6 +177,18 @@ class Store:
         self.conn.commit()
         return added
 
+    def sync_was(self, ids, now):
+        """Legt fehlende Hör-Training-Einträge an. Alter Zustand bleibt."""
+        added = 0
+        for item_id in ids:
+            cur = self.conn.execute(
+                "INSERT OR IGNORE INTO was_reviews(item_id) VALUES(?)",
+                (item_id,),
+            )
+            added += cur.rowcount
+        self.conn.commit()
+        return added
+
     # ------------------------------------------------------------ Auswahl --
 
     def due_items(self, now, limit=50):
@@ -216,10 +243,28 @@ class Store:
             (limit,),
         ).fetchall()
 
+    def was_candidates(self, limit=50):
+        """Aktive Hör-Wörter, am längsten nicht gehört zuerst."""
+        return self.conn.execute(
+            "SELECT item_id FROM was_reviews "
+            "WHERE retired_at IS NULL "
+            "ORDER BY COALESCE(last_seen_at, '') ASC, item_id LIMIT ?",
+            (limit,),
+        ).fetchall()
+
     def seen_today(self, day):
         rows = self.conn.execute(
             "SELECT item_id FROM deliveries "
-            "WHERE local_date = ? AND kind != 'bit'",
+            "WHERE local_date = ? AND kind NOT IN ('bit', 'was')",
+            (day.isoformat(),),
+        ).fetchall()
+        return {r["item_id"] for r in rows}
+
+    def was_today(self, day):
+        """Alle Wörter, die heute schon im Hör-Training gezeigt wurden."""
+        rows = self.conn.execute(
+            "SELECT item_id FROM deliveries "
+            "WHERE local_date = ? AND kind = 'was'",
             (day.isoformat(),),
         ).fetchall()
         return {r["item_id"] for r in rows}
@@ -249,6 +294,11 @@ class Store:
     def bit_review_of(self, bit_id):
         return self.conn.execute(
             "SELECT * FROM bit_reviews WHERE bit_id = ?", (bit_id,)
+        ).fetchone()
+
+    def was_review_of(self, item_id):
+        return self.conn.execute(
+            "SELECT * FROM was_reviews WHERE item_id = ?", (item_id,)
         ).fetchone()
 
     # ----------------------------------------------------------- Versand ---
@@ -307,6 +357,14 @@ class Store:
                     "UPDATE bit_reviews SET last_seen_at = ? WHERE bit_id = ?",
                     (ts(now), row["item_id"]),
                 )
+            self.conn.commit()
+            return
+
+        if row and row["kind"] == "was":
+            self.conn.execute(
+                "UPDATE was_reviews SET last_seen_at = ? WHERE item_id = ?",
+                (ts(now), row["item_id"]),
+            )
             self.conn.commit()
             return
 
@@ -486,6 +544,92 @@ class Store:
             )
         return delivery["item_id"], "ok"
 
+    # -------------------------------------------------------------- Hören ---
+
+    def save_was_quiz(self, delivery_id, options, answer_index):
+        self.conn.execute(
+            "INSERT OR IGNORE INTO was_quizzes(delivery_id, options, "
+            "answer_index) VALUES(?, ?, ?)",
+            (delivery_id, json.dumps(list(options), ensure_ascii=False),
+             answer_index),
+        )
+        self.conn.commit()
+
+    def was_quiz(self, delivery_id):
+        """Gibt (Optionen, richtiger Index) zurück oder None."""
+        row = self.conn.execute(
+            "SELECT options, answer_index FROM was_quizzes WHERE delivery_id = ?",
+            (delivery_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        try:
+            options = json.loads(row["options"])
+        except (TypeError, ValueError):
+            return None
+        if not isinstance(options, list) or len(options) != 3:
+            return None
+        answer_index = row["answer_index"]
+        if not isinstance(answer_index, int) or not 0 <= answer_index < 3:
+            return None
+        return options, answer_index
+
+    def answer_was(self, delivery_id, chosen_index, now,
+                   max_age=MAX_ANSWER_AGE):
+        """Verarbeitet eine Hör-Antwort.
+
+        Gibt (item_id, richtig?, status) zurück. Zwei richtige in Folge
+        nehmen das Wort aus dem Hör-Training; eine falsche setzt den Zähler
+        zurück. Der Karten-Lernplan bleibt unberührt.
+        """
+        delivery = self.delivery_by_id(delivery_id)
+        if delivery is None or delivery["kind"] != "was":
+            return None, None, "unknown"
+
+        review = self.was_review_of(delivery["item_id"])
+        if review is None:
+            return delivery["item_id"], None, "unknown"
+        if review["retired_at"]:
+            return delivery["item_id"], None, "duplicate"
+
+        done = self.conn.execute(
+            "SELECT 1 FROM answers WHERE delivery_id = ?", (delivery_id,)
+        ).fetchone()
+        if done:
+            return delivery["item_id"], None, "duplicate"
+
+        if max_age is not None:
+            sent_at = datetime.fromisoformat(delivery["sent_at"])
+            if now - sent_at > max_age:
+                return delivery["item_id"], None, "stale"
+
+        quiz = self.was_quiz(delivery_id)
+        if quiz is None:
+            return delivery["item_id"], None, "unknown"
+        options, answer_index = quiz
+        if not isinstance(chosen_index, int) or not 0 <= chosen_index < len(options):
+            return delivery["item_id"], None, "unknown"
+
+        correct = chosen_index == answer_index
+        result = "y" if correct else "n"
+        streak = (review["streak"] + 1) if correct else 0
+        retired_at = ts(now) if streak >= 2 else review["retired_at"]
+
+        with self.conn:
+            cur = self.conn.execute(
+                "INSERT OR IGNORE INTO answers(delivery_id, result, answered_at) "
+                "VALUES(?, ?, ?)",
+                (delivery_id, result, ts(now)),
+            )
+            if not cur.rowcount:
+                return delivery["item_id"], None, "duplicate"
+            self.conn.execute(
+                "UPDATE was_reviews SET streak = ?, last_result = ?, "
+                "retired_at = ? WHERE item_id = ?",
+                (streak, result, retired_at, delivery["item_id"]),
+            )
+        return delivery["item_id"], correct, "ok"
+
     # --------------------------------------------------------- Sprachantwort --
 
     def record_voice_attempt(self, delivery_id, item_id, transcript, verdict,
@@ -516,12 +660,12 @@ class Store:
         answered = self.conn.execute(
             "SELECT COUNT(*) AS n FROM answers a "
             "JOIN deliveries d ON d.id = a.delivery_id "
-            "WHERE d.kind != 'bit'"
+            "WHERE d.kind NOT IN ('bit', 'was')"
         ).fetchone()["n"]
         good = self.conn.execute(
             "SELECT COUNT(*) AS n FROM answers a "
             "JOIN deliveries d ON d.id = a.delivery_id "
-            "WHERE d.kind != 'bit' AND a.result = 'y'"
+            "WHERE d.kind NOT IN ('bit', 'was') AND a.result = 'y'"
         ).fetchone()["n"]
         voice = self.conn.execute(
             "SELECT COUNT(*) AS n, "
@@ -545,7 +689,7 @@ class Store:
         rows = self.conn.execute(
             "SELECT DISTINCT d.local_date AS day FROM answers a "
             "JOIN deliveries d ON d.id = a.delivery_id "
-            "WHERE d.kind != 'bit'"
+            "WHERE d.kind NOT IN ('bit', 'was')"
         ).fetchall()
         days = {r["day"] for r in rows}
 

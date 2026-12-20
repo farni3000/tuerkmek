@@ -53,3 +53,12 @@ def pick_bit(store, now, exclude=()):
             return row["bit_id"]
 
     return None
+
+
+def pick_was(store, exclude=()):
+    """Das nächste Hör-Wort: aktiv und am längsten nicht gehört."""
+    skip = set(exclude)
+    for row in store.was_candidates():
+        if row["item_id"] not in skip:
+            return row["item_id"]
+    return None

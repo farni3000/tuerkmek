@@ -17,7 +17,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from . import cards, grammar, planner, speech
+from . import cards, grammar, hearing, planner, speech
 from .config import load_config, parse_slots
 from .content import load_words
 from .grammar import load_bits
@@ -41,6 +41,7 @@ HELP_TEXT = (
     "Kommandos · Komutlar\n\n"
     "/next – sofort eine Karte · hemen bir kart\n"
     "/bit – sofort ein Grammatik-Bit · hemen bir bit\n"
+    "/was – sofort ein Hör-Beispiel · hemen dinle\n"
     "/heute – was heute noch kommt · bugün\n"
     "/stats – Serie, Quote, Fällige · istatistik\n"
     "/pause 7 – Pause in Tagen (ohne Zahl: 1)\n"
@@ -221,6 +222,81 @@ async def send_bit(tg, store, cfg, bits, chat_id, day, now, manual=False):
     return True
 
 
+async def send_was(tg, store, cfg, words, chat_id, day, now, manual=False):
+    """Verschickt eine Hör-Nudge „Was war das?“.
+
+    Automatisch über den Slot "was" (höchstens eine pro Tag). Manuell (über
+    /was) mit eigenem Slot, damit der Abend-Slot frei bleibt.
+    """
+    if manual:
+        item_id = planner.pick_was(store, exclude=store.was_today(day))
+        if item_id is None:
+            return False
+        slot = f"was-manuell-{now:%H%M%S%f}"
+    else:
+        row = store.delivery("was", day)
+        if row:
+            if row["status"] == "sent" or row["attempts"] >= MAX_ATTEMPTS:
+                return False
+            item_id = row["item_id"]
+        else:
+            item_id = planner.pick_was(store, exclude=store.was_today(day))
+            if item_id is None:
+                return False
+        slot = "was"
+
+    word = words.get(item_id)
+    if word is None:
+        log.warning("Hör-Wort %s fehlt in words.yaml", item_id)
+        return False
+
+    clip_path = cfg.audio_dir / "was" / f"{item_id}.ogg"
+    if not clip_path.exists():
+        log.error("Hör-Clip fehlt: %s", clip_path)
+        return False
+
+    delivery_id, fresh = store.claim(item_id, slot, day, "was", now)
+    if delivery_id is None:
+        return False
+
+    row = store.delivery_by_id(delivery_id)
+    if not fresh and row["status"] == "sent":
+        return False
+    if row["attempts"] >= MAX_ATTEMPTS:
+        log.warning("Hör-Wort %s gibt nach %d Versuchen auf",
+                    item_id, MAX_ATTEMPTS)
+        return False
+
+    quiz = store.was_quiz(delivery_id)
+    if quiz is None:
+        built = hearing.build_options(words, item_id)
+        if built is None:
+            log.warning("Keine Antwortoptionen für %s", item_id)
+            store.mark_failed(delivery_id)
+            return False
+        options, answer_index = built
+        store.save_was_quiz(delivery_id, options, answer_index)
+    else:
+        options, _answer_index = quiz
+
+    try:
+        message = await tg.send_voice(
+            chat_id,
+            clip_path,
+            caption=hearing.caption(),
+            reply_markup=hearing.keyboard(delivery_id, options),
+        )
+    except TelegramError as exc:
+        log.error("Hör-Versand %s fehlgeschlagen: %s", item_id, exc)
+        store.mark_failed(delivery_id)
+        return False
+
+    store.mark_sent(delivery_id, message["message_id"], now)
+    log.info("Hör-Wort %s%s um %s", item_id, " (manuell)" if manual else "",
+             now.strftime("%H:%M"))
+    return True
+
+
 async def tick(tg, store, cfg, words, bits, now=None):
     """Prüft, ob gerade ein Slot dran ist, und schickt höchstens eine Karte
     plus das Bit des Tages."""
@@ -241,14 +317,33 @@ async def tick(tg, store, cfg, words, bits, now=None):
     if not slots:
         return False
     sent = False
+    evening_slot = slots[-1]
 
     for slot in slots:
         start = datetime.combine(day, slot)
         if not (start <= now < start + timedelta(minutes=cfg.slot_window)):
             continue
-        sent = await send_slot(
-            tg, store, cfg, words, slot.strftime("%H:%M"), day, now, int(chat_id)
-        )
+        if slot == evening_slot:
+            sent = await send_was(
+                tg, store, cfg, words, int(chat_id), day, now
+            )
+            if not sent:
+                row = store.delivery("was", day)
+                exhausted = (
+                    row is not None
+                    and row["status"] != "sent"
+                    and row["attempts"] >= MAX_ATTEMPTS
+                )
+                if row is None or exhausted:
+                    sent = await send_slot(
+                        tg, store, cfg, words, slot.strftime("%H:%M"),
+                        day, now, int(chat_id),
+                    )
+        else:
+            sent = await send_slot(
+                tg, store, cfg, words, slot.strftime("%H:%M"), day, now,
+                int(chat_id),
+            )
         break
 
     # Das Bit hängt am zweiten Slot des Tages. Es wird auch dann geschickt,
@@ -389,6 +484,13 @@ async def handle_message(tg, store, cfg, words, bits, message):
         )
         if not sent:
             await tg.send_message(chat_id, "Kein Bit verfügbar · bit yok")
+
+    elif command == "was":
+        sent = await send_was(
+            tg, store, cfg, words, chat_id, now.date(), now, manual=True
+        )
+        if not sent:
+            await tg.send_message(chat_id, hearing.NOTHING_TEXT)
 
     elif command == "pause":
         days = int(args[0]) if args and args[0].isdigit() else 1
@@ -538,6 +640,9 @@ async def handle_callback(tg, store, cfg, bits, query):
     if data and data.startswith("g:"):
         await handle_bit_callback(tg, store, cfg, bits, query)
         return
+    if data and data.startswith("w:"):
+        await handle_was_callback(tg, store, cfg, query)
+        return
 
     parsed = cards.parse_callback(data)
     if not parsed:
@@ -591,6 +696,40 @@ async def _announce_retired(tg, bits, chat_id, message, bit_id):
     caption = (f"{caption}\n\n{grammar.RETIRED_TEXT}"
                if caption else grammar.RETIRED_TEXT)
     await tg.edit_caption(chat_id, message["message_id"], caption)
+
+
+async def handle_was_callback(tg, store, cfg, query):
+    parsed = hearing.parse_callback(query.get("data"))
+    if not parsed:
+        await tg.answer_callback(query["id"])
+        return
+
+    delivery_id, chosen_index = parsed
+    now = local_now(cfg)
+    item_id, correct, status = store.answer_was(delivery_id, chosen_index, now)
+    message = query.get("message") or {}
+    chat_id = (message.get("chat") or {}).get("id")
+
+    if status == "ok":
+        quiz = store.was_quiz(delivery_id)
+        if quiz is None:
+            await tg.answer_callback(query["id"])
+            return
+        options, answer_index = quiz
+        feedback = hearing.feedback(options, answer_index, chosen_index)
+        await tg.answer_callback(query["id"], feedback.splitlines()[0])
+        if chat_id and message.get("message_id"):
+            await tg.edit_caption(
+                chat_id, message["message_id"], hearing.caption(feedback)
+            )
+        log.info("Hör-Antwort %s: %s", item_id,
+                 "richtig" if correct else "falsch")
+    elif status == "duplicate":
+        await tg.answer_callback(query["id"], hearing.ALREADY_TEXT)
+    elif status == "stale":
+        await tg.answer_callback(query["id"], cards.STALE_TEXT)
+    else:
+        await tg.answer_callback(query["id"])
 
 
 async def handle_bit_callback(tg, store, cfg, bits, query):
@@ -679,12 +818,15 @@ async def run(once=False):
     now = local_now(cfg)
     added = store.sync_items(words.keys(), now)
     added_bits = store.sync_bits(bits.keys(), now)
+    added_was = store.sync_was(words.keys(), now)
     for user_id in cfg.seed_ids:
         store.add_allowed(user_id)
     if added:
         log.info("%d neue Wörter aufgenommen", added)
     if added_bits:
         log.info("%d neue Grammatik-Bits aufgenommen", added_bits)
+    if added_was:
+        log.info("%d neue Hör-Wörter aufgenommen", added_was)
 
     telegram = Telegram(cfg.token)
     log.info(

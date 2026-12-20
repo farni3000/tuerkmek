@@ -20,6 +20,31 @@ def test_bit_text_is_example_sentence():
     assert audio.bit_text(bit) == bit["example"]["tr"]
 
 
+def test_was_text_is_word_only():
+    assert audio.was_text(WORDS["kapi"]) == "kapı."
+
+
+def test_render_was_audio_uses_word_only(tmp_path, monkeypatch):
+    calls = []
+
+    def fake_synthesize(text, dest):
+        calls.append(text)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(b"OggS")
+        return dest
+
+    monkeypatch.setattr(audio, "WAS_DIR", tmp_path / "was")
+    monkeypatch.setattr(audio, "MANIFEST", tmp_path / ".manifest.json")
+    monkeypatch.setattr(audio, "synthesize", fake_synthesize)
+
+    word = WORDS["kapi"]
+    assert audio.render_was_audio(word, quiet=True) is True
+    assert calls == ["kapı."]
+    assert (tmp_path / "was" / "kapi.ogg").exists()
+    assert audio.render_was_audio(word, quiet=True) is False
+    assert len(calls) == 1
+
+
 def test_digest_depends_on_text():
     assert audio._digest("kapı") == audio._digest("kapı")
     assert audio._digest("kapı") != audio._digest("kapı.")
