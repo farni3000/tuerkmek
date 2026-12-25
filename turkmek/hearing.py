@@ -84,9 +84,14 @@ def parse_callback(data):
     return delivery_id, index
 
 
-def feedback(options, answer_index, chosen_index):
-    """Baut Toast/Caption nach einer Antwort."""
-    if chosen_index == answer_index:
-        return f"{CORRECT_TEXT}\n{options[chosen_index]}"
+def feedback(options, answer_index, chosen_index, translation=None):
+    """Baut Toast/Caption nach einer Antwort.
+
+    Die deutsche Übersetzung steht hinter dem richtigen Wort – erst nach der
+    Antwort, damit die Frage die Lösung nicht verrät.
+    """
     correct = options[answer_index]
-    return f"{WRONG_TEXT}\nDoğru: {correct} · Richtig: {correct}"
+    shown = f"{correct} — {translation}" if translation else correct
+    if chosen_index == answer_index:
+        return f"{CORRECT_TEXT}\n{shown}"
+    return f"{WRONG_TEXT}\nDoğru: {shown}"

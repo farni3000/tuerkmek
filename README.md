@@ -142,6 +142,10 @@ dem gesprochenen Wort und drei türkischen Antwortmöglichkeiten. Die
 Distraktoren stammen möglichst aus derselben Wortart. Die Clips liegen in
 `assets/audio/was/` und werden lokal mit derselben Piper-Stimme erzeugt.
 
+Nach der Antwort ersetzt die Nachricht die Frage: Bei richtig und falsch
+steht das richtige Wort samt deutscher Übersetzung dabei (`kapı — die Tür`).
+Die Frage selbst verrät die Lösung nicht.
+
 Das Hör-Training hat ein eigenes Tempo, unabhängig vom Lernplan der Karten:
 Zwei richtige Antworten **in Folge** nehmen ein Wort dauerhaft aus der
 Auswahl, eine falsche setzt den Zähler zurück. Karten-Reviews und `/stats`

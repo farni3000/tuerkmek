@@ -139,6 +139,15 @@ def test_build_options_has_correct_word_and_same_pos():
     assert all(by_tr[option]["pos"] == "noun" for option in options)
 
 
+def test_feedback_includes_translation_after_answer():
+    options = ["kapı", "masa", "pencere"]
+    correct = hearing.feedback(options, 0, 0, "die Tür")
+    assert correct == f"{hearing.CORRECT_TEXT}\nkapı — die Tür"
+    wrong = hearing.feedback(options, 0, 1, "die Tür")
+    assert wrong == f"{hearing.WRONG_TEXT}\nDoğru: kapı — die Tür"
+    assert hearing.feedback(options, 0, 0) == f"{hearing.CORRECT_TEXT}\nkapı"
+
+
 def test_pick_was_rotates_and_excludes(env):
     store, cfg, words = env
     from turkmek import planner
@@ -227,6 +236,7 @@ def test_two_correct_in_row_retire_was_word(env):
     assert review["last_result"] == "y"
     assert hearing.CORRECT_TEXT in telegram.answers[-1]
     assert hearing.CORRECT_TEXT in telegram.captions[-1]["caption"]
+    assert "kapı — die Tür" in telegram.captions[-1]["caption"]
 
     # Zweite Lieferung (z. B. am nächsten Tag / per /was).
     later = now + timedelta(days=1)
@@ -267,7 +277,7 @@ def test_wrong_was_answer_resets_streak(env):
     assert review["streak"] == 0
     assert review["retired_at"] is None
     assert hearing.WRONG_TEXT in telegram.captions[-1]["caption"]
-    assert "Doğru: " in telegram.captions[-1]["caption"]
+    assert "Doğru: kapı — die Tür" in telegram.captions[-1]["caption"]
 
 
 def test_was_callback_duplicate_and_stale(env):

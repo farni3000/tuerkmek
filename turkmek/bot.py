@@ -401,7 +401,8 @@ def ensure_allowed(store, user_id):
 
 async def handle_update(tg, store, cfg, words, bits, update):
     if "callback_query" in update:
-        await handle_callback(tg, store, cfg, bits, update["callback_query"])
+        await handle_callback(tg, store, cfg, bits, update["callback_query"],
+                              words=words)
     elif "message" in update:
         await handle_message(tg, store, cfg, words, bits, update["message"])
 
@@ -630,7 +631,7 @@ async def handle_voice(tg, store, cfg, words, message, now):
     await reply(speech.feedback(result, answer_status))
 
 
-async def handle_callback(tg, store, cfg, bits, query):
+async def handle_callback(tg, store, cfg, bits, query, words=None):
     user_id = (query.get("from") or {}).get("id")
     if not user_id or not ensure_allowed(store, user_id):
         await tg.answer_callback(query["id"])
@@ -641,7 +642,7 @@ async def handle_callback(tg, store, cfg, bits, query):
         await handle_bit_callback(tg, store, cfg, bits, query)
         return
     if data and data.startswith("w:"):
-        await handle_was_callback(tg, store, cfg, query)
+        await handle_was_callback(tg, store, cfg, query, words=words)
         return
 
     parsed = cards.parse_callback(data)
@@ -698,7 +699,7 @@ async def _announce_retired(tg, bits, chat_id, message, bit_id):
     await tg.edit_caption(chat_id, message["message_id"], caption)
 
 
-async def handle_was_callback(tg, store, cfg, query):
+async def handle_was_callback(tg, store, cfg, query, words=None):
     parsed = hearing.parse_callback(query.get("data"))
     if not parsed:
         await tg.answer_callback(query["id"])
@@ -716,7 +717,12 @@ async def handle_was_callback(tg, store, cfg, query):
             await tg.answer_callback(query["id"])
             return
         options, answer_index = quiz
-        feedback = hearing.feedback(options, answer_index, chosen_index)
+        if words is None:
+            words = {word["id"]: word for word in load_words()}
+        word = words.get(item_id) or {}
+        feedback = hearing.feedback(
+            options, answer_index, chosen_index, word.get("de")
+        )
         await tg.answer_callback(query["id"], feedback.splitlines()[0])
         if chat_id and message.get("message_id"):
             await tg.edit_caption(
